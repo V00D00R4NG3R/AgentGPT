@@ -42,3 +42,7 @@ yarn-error.log*
 *.tsbuildinfo
 .idea
 .swc
+
+# python
+__pycache__/
+*.pyc
