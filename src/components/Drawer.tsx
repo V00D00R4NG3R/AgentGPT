@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import {
   FaAccessibleIcon,
   FaBars,
+  FaChartLine,
   FaCog,
   FaDiscord,
   FaGithub,
@@ -113,11 +114,12 @@ const Drawer = ({
 
         <div className="flex flex-col gap-1">
           <hr className="my-5 border-white/20" />
-          {/*<DrawerItem*/}
-          {/*  icon={<FaTrashAlt />}*/}
-          {/*  text="Clear Agents"*/}
-          {/*  onClick={() => setAgents([])}*/}
-          {/*/>*/}
+          <DrawerItem
+            icon={<FaChartLine />}
+            text="AI Trading Bot"
+            onClick={() => void router.push("/trading")}
+            className="border-[1px] border-purple-500/30 bg-purple-500/10 text-purple-400 hover:bg-purple-500/20"
+          />
 
           {env.NEXT_PUBLIC_FF_SUB_ENABLED ||
             (router.query.pro && (
