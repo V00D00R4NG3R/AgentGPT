@@ -32,6 +32,14 @@ import TradeLog, {
   OpenPositions,
   TradeHistory,
 } from "../components/trading/TradeLog";
+import BacktestPanel from "../components/trading/BacktestPanel";
+import DataPipelinePanel from "../components/trading/DataPipelinePanel";
+import {
+  checkBridgeHealth,
+  fetchPipelineStatus,
+  scanArbitrage,
+  runBacktest,
+} from "../services/bridge-client";
 import axios from "axios";
 
 const defaultConfig: TradingBotConfig = {
@@ -88,6 +96,45 @@ const TradingDashboard: NextPage = () => {
   const [activeTab, setActiveTab] = useState<
     "signals" | "positions" | "history"
   >("signals");
+
+  // Page-level tabs
+  const [pageView, setPageView] = useState<"trading" | "backtest" | "pipeline">(
+    "trading"
+  );
+
+  // Bridge / pipeline state
+  const [bridgeConnected, setBridgeConnected] = useState(false);
+  const [pipelineFeeds, setPipelineFeeds] = useState<
+    Record<string, { active: boolean; lastUpdate: string; dataPoints: number; errors: number }>
+  >({});
+  const [arbOpportunities, setArbOpportunities] = useState<
+    Array<{
+      marketId: string;
+      question: string;
+      type: string;
+      edge: number;
+      direction: string;
+      confidence: number;
+      reasoning: string;
+      source: string;
+    }>
+  >([]);
+  const [isScanning, setIsScanning] = useState(false);
+
+  // Check bridge health on mount
+  useEffect(() => {
+    const checkBridge = async () => {
+      const health = await checkBridgeHealth();
+      setBridgeConnected(health.connected);
+      if (health.connected) {
+        const status = await fetchPipelineStatus();
+        setPipelineFeeds(status.feeds);
+      }
+    };
+    void checkBridge();
+    const interval = setInterval(() => void checkBridge(), 30_000);
+    return () => clearInterval(interval);
+  }, []);
 
   // Load markets on mount
   useEffect(() => {
@@ -335,6 +382,40 @@ const TradingDashboard: NextPage = () => {
     });
   };
 
+  const handleScanArbitrage = async () => {
+    setIsScanning(true);
+    try {
+      const opps = await scanArbitrage();
+      setArbOpportunities(opps);
+      addLog("analysis", `Arbitrage scan found ${opps.length} opportunities across all data sources`);
+    } catch {
+      addLog("error", "Arbitrage scan failed");
+    } finally {
+      setIsScanning(false);
+    }
+  };
+
+  const handleRunBacktest = async (btConfig: {
+    strategy: string;
+    startDate: string;
+    endDate: string;
+    initialBalance: number;
+    riskLevel: string;
+  }) => {
+    addLog("info", `Running backtest: ${btConfig.strategy} strategy, $${btConfig.initialBalance} starting balance`);
+    try {
+      const result = await runBacktest(btConfig);
+      addLog(
+        "profit",
+        `Backtest complete: ${result.summary.multiplier} return | ${(result.trades as { total?: number }).total || 0} trades | Win rate: ${((result.trades as { winRate?: number }).winRate || 0) * 100}%`
+      );
+      return result;
+    } catch {
+      addLog("error", "Backtest failed");
+      throw new Error("Backtest failed");
+    }
+  };
+
   const multiplier = config.initialBalance > 0 ? stats.totalValue / config.initialBalance : 1;
 
   return (
@@ -414,8 +495,54 @@ const TradingDashboard: NextPage = () => {
             </div>
           </Expand>
 
-          {/* Main Grid */}
-          <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Page View Tabs */}
+          <div className="mb-4 flex gap-1 rounded-lg border border-white/10 bg-zinc-900/80 p-1">
+            {(
+              [
+                ["trading", "Live Trading"],
+                ["backtest", "Backtesting"],
+                ["pipeline", "Data Pipeline"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => setPageView(key)}
+                className={`rounded-md px-4 py-2 text-sm font-medium transition-all ${
+                  pageView === key
+                    ? "bg-white/10 text-white"
+                    : "text-white/40 hover:text-white/60"
+                }`}
+              >
+                {label}
+                {key === "pipeline" && bridgeConnected && (
+                  <span className="ml-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-green-400" />
+                )}
+              </button>
+            ))}
+          </div>
+
+          {/* Backtest View */}
+          {pageView === "backtest" && (
+            <Expand delay={0.3}>
+              <BacktestPanel onRunBacktest={handleRunBacktest} />
+            </Expand>
+          )}
+
+          {/* Pipeline View */}
+          {pageView === "pipeline" && (
+            <Expand delay={0.3}>
+              <DataPipelinePanel
+                feeds={pipelineFeeds}
+                opportunities={arbOpportunities}
+                bridgeConnected={bridgeConnected}
+                onRefreshArb={handleScanArbitrage}
+                isScanning={isScanning}
+              />
+            </Expand>
+          )}
+
+          {/* Main Grid (Trading View) */}
+          {pageView === "trading" && <div className="grid flex-1 grid-cols-1 gap-4 lg:grid-cols-12">
             {/* Left Column - Config + Log */}
             <div className="flex flex-col gap-4 lg:col-span-3">
               <Expand delay={0.3}>
@@ -496,7 +623,7 @@ const TradingDashboard: NextPage = () => {
                 {activeTab === "history" && <TradeHistory trades={trades} />}
               </Expand>
             </div>
-          </div>
+          </div>}
         </div>
       </main>
     </DefaultLayout>
